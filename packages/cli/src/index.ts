@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   unlinkSync,
   writeFileSync,
-} from 'node:fs';
-import { join, resolve } from 'node:path';
+} from "node:fs";
+import { join, resolve } from "node:path";
 import {
   distillMemories,
   forgetMemory,
@@ -30,11 +31,8 @@ import {
   warmParsers,
   warmReranker,
   wipeMemories,
-} from '@fastpath/core';
-import {
-  ensureAgentsMdFromPack,
-  removeManagedAgentsMd,
-} from './agents-md.js';
+} from "@fastpath/core";
+import { ensureAgentsMdFromPack, removeManagedAgentsMd } from "./agents-md.js";
 import {
   listWiredWorkspaces,
   loadConfig,
@@ -44,16 +42,21 @@ import {
   resolveFastpathHome,
   saveConfig,
   unrecordWorkspace,
-} from './config.js';
+} from "./config.js";
 import {
   assertBuiltArtifacts,
   findIdeUnsupportedAgentFields,
   findInvalidPermissionCapabilities,
   printDoctor,
   runDoctor,
-} from './doctor.js';
-import { runBuiltinEval } from './eval.js';
-import { appendMetric, readMetrics, summarizeMetrics, tokenLedger } from './metrics.js';
+} from "./doctor.js";
+import { runBuiltinEval } from "./eval.js";
+import {
+  appendMetric,
+  readMetrics,
+  summarizeMetrics,
+  tokenLedger,
+} from "./metrics.js";
 import {
   isModeKey,
   isModeLevel,
@@ -66,27 +69,27 @@ import {
   type ModeKey,
   type ModeLevel,
   type ModeSettings,
-} from './modes.js';
+} from "./modes.js";
 import {
   DEFAULT_PREFS,
   MODE_PRESETS,
   resolvePrefs,
   resetModes,
-} from './prefs.js';
+} from "./prefs.js";
 import {
   applyMemoryLimits,
   isMemoryKey,
   MEMORY_KEYS,
   resolveMemory,
   setMemorySetting,
-} from './memory-settings.js';
-import { runViz } from './viz.js';
+} from "./memory-settings.js";
+import { runViz } from "./viz.js";
 
 const ROOT = PACKAGE_ROOT;
-const AGENT_PACK = join(ROOT, 'packages/agent-pack');
+const AGENT_PACK = join(ROOT, "packages/agent-pack");
 
 /** IDE agents only — Scout.json removed (dual-source drift). */
-const AGENT_TEMPLATES = ['Scout.md', 'Architect.md'] as const;
+const AGENT_TEMPLATES = ["Scout.md", "Architect.md"] as const;
 
 function usage(): never {
   const ver = readPackageVersion();
@@ -124,32 +127,45 @@ Env:
   process.exit(1);
 }
 
-function takeFlag(args: string[], flag: string): { args: string[]; set: boolean } {
+function takeFlag(
+  args: string[],
+  flag: string,
+): { args: string[]; set: boolean } {
   const set = args.includes(flag);
   return { args: args.filter((a) => a !== flag), set };
 }
 
 function workspaceFromArgs(args: string[]): string {
-  const positional = args.filter((a) => !a.startsWith('--'));
-  return resolve(positional[0] || process.env.FASTPATH_WORKSPACE || process.cwd());
+  const positional = args.filter((a) => !a.startsWith("--"));
+  return resolve(
+    positional[0] || process.env.FASTPATH_WORKSPACE || process.cwd(),
+  );
 }
 
-function printKiroChecklist(effort?: { scout: string; architect: string }): void {
+function printKiroChecklist(effort?: {
+  scout: string;
+  architect: string;
+}): void {
   const scout = effort?.scout ?? DEFAULT_PREFS.effortReminders.scout;
-  const architect = effort?.architect ?? DEFAULT_PREFS.effortReminders.architect;
-  console.log('');
-  console.log('Kiro checklist:');
-  console.log('  1) Reload window (Cmd+Shift+P → Developer: Reload Window)');
-  console.log('  2) Trust workspace if prompted (required for .kiro/agents)');
-  console.log('  3) Default agent is primary; spawn Scout to gather · Architect 6+ when needed');
-  console.log('  4) Hook UI → enable all fastpath-* hooks');
-  console.log(`  5) Effort: Scout → /effort ${scout} · Architect → /effort ${architect}`);
+  const architect =
+    effort?.architect ?? DEFAULT_PREFS.effortReminders.architect;
+  console.log("");
+  console.log("Kiro checklist:");
+  console.log("  1) Reload window (Cmd+Shift+P → Developer: Reload Window)");
+  console.log("  2) Trust workspace if prompted (required for .kiro/agents)");
+  console.log(
+    "  3) Default agent is primary; spawn Scout to gather · Architect 6+ when needed",
+  );
+  console.log("  4) Hook UI → enable all fastpath-* hooks");
+  console.log(
+    `  5) Effort: Scout → /effort ${scout} · Architect → /effort ${architect}`,
+  );
 }
 
 function cmdInit(workspace: string): void {
-  const dir = join(workspace, '.fastpath');
+  const dir = join(workspace, ".fastpath");
   mkdirSync(dir, { recursive: true });
-  const ignorePath = join(workspace, '.fastpathignore');
+  const ignorePath = join(workspace, ".fastpathignore");
   if (!existsSync(ignorePath)) {
     writeFileSync(
       ignorePath,
@@ -168,12 +184,18 @@ public/**/*.min.*
 `,
     );
   }
-  ensureAgentsMdFromPack(workspace, AGENT_PACK, resolveModes(workspace).effective);
+  ensureAgentsMdFromPack(
+    workspace,
+    AGENT_PACK,
+    resolveModes(workspace).effective,
+  );
   console.log(`Initialized FastPath in ${workspace}`);
   console.log(`- ${dir}/`);
   console.log(`- ${ignorePath}`);
-  console.log(`- ${join(workspace, 'AGENTS.md')} (caveman + ponytail for Default agent)`);
-  console.log('Next: fastpath index');
+  console.log(
+    `- ${join(workspace, "AGENTS.md")} (caveman + ponytail for Default agent)`,
+  );
+  console.log("Next: fastpath index");
 }
 
 function removeIndexDb(workspace: string): void {
@@ -205,9 +227,9 @@ async function cmdIndex(
       `embed=${result.embedBackend} dim=${result.embedDim} DB=${result.stats.dbPath} ms=${ms}`,
     );
     appendMetric({
-      type: 'index',
+      type: "index",
       at: new Date().toISOString(),
-      mode: 'git',
+      mode: "git",
       filesIndexed: result.filesIndexed,
       ms,
     });
@@ -218,16 +240,16 @@ async function cmdIndex(
   const result = await indexWorkspace(workspace);
   const ms = Date.now() - started;
   console.log(
-    `Done. mode=${rebuild ? 'rebuild' : 'full'} indexed=${result.filesIndexed} skipped=${result.filesSkipped} files=${result.stats.files} symbols=${result.stats.symbols} edges=${result.stats.edges}`,
+    `Done. mode=${rebuild ? "rebuild" : "full"} indexed=${result.filesIndexed} skipped=${result.filesSkipped} files=${result.stats.files} symbols=${result.stats.symbols} edges=${result.stats.edges}`,
   );
   console.log(
     `embed=${result.embedBackend} dim=${result.embedDim} DB=${result.stats.dbPath} ms=${ms}`,
   );
   console.log(`At: ${result.stats.indexedAt}`);
   appendMetric({
-    type: 'index',
+    type: "index",
     at: new Date().toISOString(),
-    mode: 'full',
+    mode: "full",
     filesIndexed: result.filesIndexed,
     ms,
   });
@@ -242,32 +264,35 @@ function cmdWatch(workspace: string): void {
       );
     },
     onError: (err) => {
-      console.error('[watch]', err instanceof Error ? err.message : err);
+      console.error("[watch]", err instanceof Error ? err.message : err);
     },
   });
-  process.on('SIGINT', () => {
+  process.on("SIGINT", () => {
     handle.close();
     process.exit(0);
   });
 }
 
 async function cmdWarm(): Promise<void> {
-  console.log('Warming MiniLM embedder...');
+  console.log("Warming MiniLM embedder...");
   const emb = await warmEmbedder();
   console.log(`embed backend=${emb.backend} dim=${emb.dim}`);
-  console.log('Warming cross-encoder reranker...');
+  console.log("Warming cross-encoder reranker...");
   const rerankOk = await warmReranker();
-  console.log(`reranker=${rerankOk ? 'ready' : 'skipped/unavailable'}`);
-  console.log('Warming tree-sitter grammars...');
+  console.log(`reranker=${rerankOk ? "ready" : "skipped/unavailable"}`);
+  console.log("Warming tree-sitter grammars...");
   const langs = await warmParsers();
-  console.log(`grammars=${langs.join(',') || '(none)'}`);
+  console.log(`grammars=${langs.join(",") || "(none)"}`);
 }
 
 function cmdStatus(workspace: string): void {
   console.log(JSON.stringify(getIndexStats(workspace), null, 2));
 }
 
-function fillPlaceholders(template: string, values: Record<string, string>): string {
+function fillPlaceholders(
+  template: string,
+  values: Record<string, string>,
+): string {
   let out = template;
   for (const [key, value] of Object.entries(values)) {
     out = out.split(key).join(value);
@@ -284,32 +309,32 @@ function buildHookCommand(
   workspace: string,
   home: string,
   script: string,
-  extraArgs = '',
+  extraArgs = "",
 ): string {
   // FASTPATH_HOME set for path hardening; node still gets absolute script (shell-safe).
   const parts = [
     `FASTPATH_HOME=${shellSingleQuote(home)}`,
     `FASTPATH_WORKSPACE=${shellSingleQuote(workspace)}`,
-    'FASTPATH_EMBED=minilm',
-    'FASTPATH_RERANK=on',
+    "FASTPATH_EMBED=minilm",
+    "FASTPATH_RERANK=on",
     `node ${shellSingleQuote(script)}`,
   ];
   if (extraArgs) parts.push(extraArgs);
-  return parts.join(' ');
+  return parts.join(" ");
 }
 
 function assertIdeCompatibleAgentFile(path: string, body: string): void {
   const bad = findIdeUnsupportedAgentFields(body);
   if (bad.length) {
     throw new Error(
-      `${path} contains IDE-unsupported fields (${bad.join(', ')}). ` +
+      `${path} contains IDE-unsupported fields (${bad.join(", ")}). ` +
         `Kiro IDE will hide the agent — remove them from packages/agent-pack.`,
     );
   }
   const badCaps = findInvalidPermissionCapabilities(body);
   if (badCaps.length) {
     throw new Error(
-      `${path} has invalid permission capability (${badCaps.join(', ')}). ` +
+      `${path} has invalid permission capability (${badCaps.join(", ")}). ` +
         `Use fs_write / fs_read / shell / subagent — not tool tags like write/read.`,
     );
   }
@@ -334,23 +359,26 @@ function installAgentTemplates(
   };
 
   for (const name of AGENT_TEMPLATES) {
-    const src = join(AGENT_PACK, 'agents', name);
+    const src = join(AGENT_PACK, "agents", name);
     if (!existsSync(src)) continue;
-    assertIdeCompatibleAgentFile(src, readFileSync(src, 'utf8'));
-    const body = renderModes(fillPlaceholders(readFileSync(src, 'utf8'), values), modes);
+    assertIdeCompatibleAgentFile(src, readFileSync(src, "utf8"));
+    const body = renderModes(
+      fillPlaceholders(readFileSync(src, "utf8"), values),
+      modes,
+    );
     assertIdeCompatibleAgentFile(join(agentsDir, name), body);
     writeFileSync(join(agentsDir, name), body);
   }
 
   // Remove legacy / dual-source agents so the picker stays clean
   for (const legacy of [
-    'surgical.md',
-    'surgical.json',
-    'feature.md',
-    'feature.json',
-    'Scout.json',
-    'Router.md',
-    'Marshal.md',
+    "surgical.md",
+    "surgical.json",
+    "feature.md",
+    "feature.json",
+    "Scout.json",
+    "Router.md",
+    "Marshal.md",
   ]) {
     const p = join(agentsDir, legacy);
     if (existsSync(p)) unlinkSync(p);
@@ -372,7 +400,7 @@ function writeModeSteering(
   keep: boolean,
 ): void {
   const dest = join(steeringDir, `${key}.md`);
-  if (modes[key] === 'off') {
+  if (modes[key] === "off") {
     if (existsSync(dest)) unlinkSync(dest);
     return;
   }
@@ -380,22 +408,25 @@ function writeModeSteering(
     console.log(`Keeping existing steering: ${dest}`);
     return;
   }
-  const src = join(AGENT_PACK, 'steering', `${key}.md`);
+  const src = join(AGENT_PACK, "steering", `${key}.md`);
   if (!existsSync(src)) return;
-  const body = renderModes(readFileSync(src, 'utf8'), modes);
-  writeFileSync(dest, body.endsWith('\n') ? body : `${body}\n`);
+  const body = renderModes(readFileSync(src, "utf8"), modes);
+  writeFileSync(dest, body.endsWith("\n") ? body : `${body}\n`);
 }
 
 function disableSiblingMcps(mcpPath: string): void {
   if (!existsSync(mcpPath)) return;
   try {
-    const existing = JSON.parse(readFileSync(mcpPath, 'utf8')) as {
-      mcpServers?: Record<string, { disabled?: boolean } & Record<string, unknown>>;
+    const existing = JSON.parse(readFileSync(mcpPath, "utf8")) as {
+      mcpServers?: Record<
+        string,
+        { disabled?: boolean } & Record<string, unknown>
+      >;
     };
     const servers = existing.mcpServers ?? {};
     let changed = 0;
     for (const [name, cfg] of Object.entries(servers)) {
-      if (name === 'fastpath') continue;
+      if (name === "fastpath") continue;
       if (cfg?.disabled) continue;
       servers[name] = { ...cfg, disabled: true };
       changed += 1;
@@ -405,11 +436,13 @@ function disableSiblingMcps(mcpPath: string): void {
       copyFileSync(mcpPath, backup);
       existing.mcpServers = servers;
       writeFileSync(mcpPath, `${JSON.stringify(existing, null, 2)}\n`);
-      console.log(`Disabled ${changed} sibling MCP server(s); backup ${backup}`);
+      console.log(
+        `Disabled ${changed} sibling MCP server(s); backup ${backup}`,
+      );
     }
   } catch (err) {
     console.error(
-      'Could not apply --fastpath-only:',
+      "Could not apply --fastpath-only:",
       err instanceof Error ? err.message : err,
     );
   }
@@ -421,7 +454,7 @@ function cmdInstallKiro(
 ): void {
   const missing = assertBuiltArtifacts();
   if (missing.length) {
-    console.error('Cannot install-kiro — build artifacts missing:');
+    console.error("Cannot install-kiro — build artifacts missing:");
     for (const m of missing) console.error(`  - ${m}`);
     process.exit(2);
   }
@@ -430,47 +463,66 @@ function cmdInstallKiro(
   const prefs = resolvePrefs(workspace).effective;
   const mem = resolveMemory(workspace).effective;
   const home = resolveFastpathHome();
-  const agentsDir = join(workspace, '.kiro/agents');
-  const steeringDir = join(workspace, '.kiro/steering');
-  const settingsDir = join(workspace, '.kiro/settings');
-  const hooksDir = join(workspace, '.kiro/hooks');
+  const agentsDir = join(workspace, ".kiro/agents");
+  const steeringDir = join(workspace, ".kiro/steering");
+  const settingsDir = join(workspace, ".kiro/settings");
+  const hooksDir = join(workspace, ".kiro/hooks");
   mkdirSync(agentsDir, { recursive: true });
   mkdirSync(steeringDir, { recursive: true });
   mkdirSync(settingsDir, { recursive: true });
   mkdirSync(hooksDir, { recursive: true });
 
-  const mcpServerPath = join(ROOT, 'packages/mcp-server/dist/index.js');
-  const cliDist = join(ROOT, 'packages/cli/dist');
+  const mcpServerPath = join(ROOT, "packages/mcp-server/dist/index.js");
+  const cliDist = join(ROOT, "packages/cli/dist");
   const hookCommands = {
-    __FASTPATH_INJECT__: buildHookCommand(workspace, home, join(cliDist, 'prompt-inject.js')),
+    __FASTPATH_INJECT__: buildHookCommand(
+      workspace,
+      home,
+      join(cliDist, "prompt-inject.js"),
+    ),
     __FASTPATH_SESSION_START__: buildHookCommand(
       workspace,
       home,
-      join(cliDist, 'session-start.js'),
+      join(cliDist, "session-start.js"),
     ),
-    __FASTPATH_FILE_EVENT__: buildHookCommand(workspace, home, join(cliDist, 'file-event.js')),
+    __FASTPATH_FILE_EVENT__: buildHookCommand(
+      workspace,
+      home,
+      join(cliDist, "file-event.js"),
+    ),
     __FASTPATH_FILE_EVENT_CREATE__: buildHookCommand(
       workspace,
       home,
-      join(cliDist, 'file-event.js'),
-      '--create',
+      join(cliDist, "file-event.js"),
+      "--create",
     ),
     __FASTPATH_FILE_EVENT_DELETE__: buildHookCommand(
       workspace,
       home,
-      join(cliDist, 'file-event.js'),
-      '--delete',
+      join(cliDist, "file-event.js"),
+      "--delete",
     ),
-    __FASTPATH_GUARDRAIL__: buildHookCommand(workspace, home, join(cliDist, 'guardrail.js')),
+    __FASTPATH_GUARDRAIL__: buildHookCommand(
+      workspace,
+      home,
+      join(cliDist, "guardrail.js"),
+    ),
     __FASTPATH_MEMORY_CAPTURE__: buildHookCommand(
       workspace,
       home,
-      join(cliDist, 'memory-capture.js'),
+      join(cliDist, "memory-capture.js"),
     ),
   };
 
   try {
-    installAgentTemplates(workspace, agentsDir, home, mcpServerPath, modes, prefs.effortReminders);
+    installAgentTemplates(
+      workspace,
+      agentsDir,
+      home,
+      mcpServerPath,
+      modes,
+      prefs.effortReminders,
+    );
   } catch (err) {
     console.error(err instanceof Error ? err.message : err);
     process.exit(2);
@@ -478,78 +530,83 @@ function cmdInstallKiro(
 
   const keep = Boolean(opts.keepSteering);
   copySteeringFile(
-    join(AGENT_PACK, 'steering', 'fastpath.md'),
-    join(steeringDir, 'fastpath.md'),
+    join(AGENT_PACK, "steering", "fastpath.md"),
+    join(steeringDir, "fastpath.md"),
     keep,
   );
-  writeModeSteering('caveman', steeringDir, modes, keep);
-  writeModeSteering('ponytail', steeringDir, modes, keep);
+  writeModeSteering("caveman", steeringDir, modes, keep);
+  writeModeSteering("ponytail", steeringDir, modes, keep);
   ensureAgentsMdFromPack(workspace, AGENT_PACK, modes);
 
-  mkdirSync(join(workspace, '.kiro/skills'), { recursive: true });
-  for (const skill of ['caveman', 'ponytail'] as const) {
-    const skillSrc = join(AGENT_PACK, 'skills', skill);
-    const skillDest = join(workspace, '.kiro/skills', skill);
+  mkdirSync(join(workspace, ".kiro/skills"), { recursive: true });
+  for (const skill of ["caveman", "ponytail"] as const) {
+    const skillSrc = join(AGENT_PACK, "skills", skill);
+    const skillDest = join(workspace, ".kiro/skills", skill);
     if (existsSync(skillSrc)) {
       cpSync(skillSrc, skillDest, { recursive: true });
-      const skillMd = join(skillDest, 'SKILL.md');
+      const skillMd = join(skillDest, "SKILL.md");
       if (existsSync(skillMd)) {
-        const rendered = renderModes(readFileSync(skillMd, 'utf8'), modes);
-        writeFileSync(skillMd, rendered.endsWith('\n') ? rendered : `${rendered}\n`);
+        const rendered = renderModes(readFileSync(skillMd, "utf8"), modes);
+        writeFileSync(
+          skillMd,
+          rendered.endsWith("\n") ? rendered : `${rendered}\n`,
+        );
       }
     }
   }
 
   const hookTemplate = readFileSync(
-    join(AGENT_PACK, 'hooks', 'fastpath-context.json'),
-    'utf8',
+    join(AGENT_PACK, "hooks", "fastpath-context.json"),
+    "utf8",
   );
   let hookBody = fillPlaceholders(hookTemplate, hookCommands);
   try {
-    const parsed = JSON.parse(hookBody) as { hooks?: Array<{ name?: string; enabled?: boolean }> };
+    const parsed = JSON.parse(hookBody) as {
+      hooks?: Array<{ name?: string; enabled?: boolean }>;
+    };
     if (Array.isArray(parsed.hooks)) {
       for (const h of parsed.hooks) {
-        if (h.name === 'fastpath-memory-capture') h.enabled = mem.capture;
+        if (h.name === "fastpath-memory-capture") h.enabled = mem.capture;
       }
       hookBody = `${JSON.stringify(parsed, null, 2)}\n`;
     }
   } catch {
-    console.error('Generated hook JSON is invalid — aborting install');
+    console.error("Generated hook JSON is invalid — aborting install");
     process.exit(2);
   }
-  writeFileSync(join(hooksDir, 'fastpath-context.json'), hookBody);
+  writeFileSync(join(hooksDir, "fastpath-context.json"), hookBody);
 
-  const mcpPath = join(settingsDir, 'mcp.json');
+  const mcpPath = join(settingsDir, "mcp.json");
   const fastpathServer = {
-    command: 'node',
+    command: "node",
     args: [mcpServerPath],
     env: {
       FASTPATH_HOME: home,
       FASTPATH_WORKSPACE: workspace,
-      FASTPATH_EMBED: 'minilm',
-      FASTPATH_RERANK: 'on',
+      FASTPATH_EMBED: "minilm",
+      FASTPATH_RERANK: "on",
     },
     disabled: false,
     timeout: McpTimeouts.CONNECT_MS,
     requestTimeout: McpTimeouts.REQUEST_MS,
     autoApprove: [
-      'find',
-      'impact',
-      'window',
-      'memory',
+      "find",
+      "impact",
+      "window",
+      "memory",
       // Legacy names remain callable for older agent profiles.
-      'search',
-      'symbol',
-      'context_for_task',
-      'grep_fast',
-      'memory_save',
-      'memory_recall',
+      "search",
+      "symbol",
+      "context_for_task",
+      "grep_fast",
+      "memory_save",
+      "memory_recall",
     ],
   };
 
   if (existsSync(mcpPath)) {
     try {
-      const existing = JSON.parse(readFileSync(mcpPath, 'utf8')) as {
+      const existing = JSON.parse(readFileSync(mcpPath, "utf8")) as {
         mcpServers?: Record<string, unknown>;
       };
       existing.mcpServers = {
@@ -574,9 +631,9 @@ function cmdInstallKiro(
     disableSiblingMcps(mcpPath);
   }
 
-  const kiroIgnore = join(workspace, '.kiroignore');
+  const kiroIgnore = join(workspace, ".kiroignore");
   if (!existsSync(kiroIgnore)) {
-    copyFileSync(join(AGENT_PACK, 'kiroignore.template'), kiroIgnore);
+    copyFileSync(join(AGENT_PACK, "kiroignore.template"), kiroIgnore);
   }
 
   recordWorkspaceWired(workspace);
@@ -584,58 +641,65 @@ function cmdInstallKiro(
   console.log(`Installed Kiro FastPath pack into ${workspace}`);
   console.log(`FastPath home: ${home}`);
   console.log(`- modes: caveman=${modes.caveman} ponytail=${modes.ponytail}`);
-  console.log('- .kiro/agents/Scout.md (gatherer sub-agent, /scout)');
-  console.log('- .kiro/agents/Architect.md (6+ files / design, /architect)');
-  console.log('- .kiro/steering/fastpath.md (always-on retrieval)');
-  console.log('- .kiro/steering/caveman.md (always-on output style)');
-  console.log('- .kiro/steering/ponytail.md (always-on minimal-code ladder)');
-  console.log('- AGENTS.md (Default-first FastPath + caveman + ponytail)');
-  console.log('- .kiro/skills/caveman (slash /caveman intensifier)');
-  console.log('- .kiro/skills/ponytail (slash /ponytail intensifier)');
-  console.log('- .kiro/hooks/fastpath-context.json (inject + session + file-delta + guardrail)');
-  console.log('- .kiro/settings/mcp.json (fastpath server)');
-  console.log('');
-  console.log('Critical:');
-  console.log('1) Default agent is primary — spawn Scout to gather · Architect 6+ when scope fits');
-  console.log('2) Confirm all fastpath-* hooks are enabled in Kiro Hook UI');
-  console.log('3) Run: fastpath warm && FASTPATH_EMBED=minilm fastpath index && fastpath doctor');
-  console.log('4) Optional long sessions: fastpath watch');
-  console.log('5) Optional: install-kiro --fastpath-only · --steering=keep');
+  console.log("- .kiro/agents/Scout.md (gatherer sub-agent, /scout)");
+  console.log("- .kiro/agents/Architect.md (6+ files / design, /architect)");
+  console.log("- .kiro/steering/fastpath.md (always-on retrieval)");
+  console.log("- .kiro/steering/caveman.md (always-on output style)");
+  console.log("- .kiro/steering/ponytail.md (always-on minimal-code ladder)");
+  console.log("- AGENTS.md (Default-first FastPath + caveman + ponytail)");
+  console.log("- .kiro/skills/caveman (slash /caveman intensifier)");
+  console.log("- .kiro/skills/ponytail (slash /ponytail intensifier)");
+  console.log(
+    "- .kiro/hooks/fastpath-context.json (inject + session + file-delta + guardrail)",
+  );
+  console.log("- .kiro/settings/mcp.json (fastpath server)");
+  console.log("");
+  console.log("Critical:");
+  console.log(
+    "1) Default agent is primary — spawn Scout to gather · Architect 6+ when scope fits",
+  );
+  console.log("2) Confirm all fastpath-* hooks are enabled in Kiro Hook UI");
+  console.log(
+    "3) Run: fastpath warm && FASTPATH_EMBED=minilm fastpath index && fastpath doctor",
+  );
+  console.log("4) Optional long sessions: fastpath watch");
+  console.log("5) Optional: install-kiro --fastpath-only · --steering=keep");
   printKiroChecklist(prefs.effortReminders);
 }
 
 function cmdUnwire(workspace: string, purgeIndex: boolean): void {
-  const agentsDir = join(workspace, '.kiro/agents');
+  const agentsDir = join(workspace, ".kiro/agents");
   for (const name of [
-    'Marshal.md',
-    'Router.md',
-    'Scout.md',
-    'Architect.md',
-    'Scout.json',
-    'surgical.md',
-    'surgical.json',
-    'feature.md',
-    'feature.json',
+    "Marshal.md",
+    "Router.md",
+    "Scout.md",
+    "Architect.md",
+    "Scout.json",
+    "surgical.md",
+    "surgical.json",
+    "feature.md",
+    "feature.json",
   ]) {
     const p = join(agentsDir, name);
     if (existsSync(p)) unlinkSync(p);
   }
-  const hook = join(workspace, '.kiro/hooks/fastpath-context.json');
+  const hook = join(workspace, ".kiro/hooks/fastpath-context.json");
   if (existsSync(hook)) unlinkSync(hook);
-  for (const name of ['fastpath.md', 'caveman.md', 'ponytail.md'] as const) {
-    const steering = join(workspace, '.kiro/steering', name);
+  for (const name of ["fastpath.md", "caveman.md", "ponytail.md"] as const) {
+    const steering = join(workspace, ".kiro/steering", name);
     if (existsSync(steering)) unlinkSync(steering);
   }
-  for (const skill of ['caveman', 'ponytail'] as const) {
-    const skillDir = join(workspace, '.kiro/skills', skill);
-    if (existsSync(skillDir)) rmSync(skillDir, { recursive: true, force: true });
+  for (const skill of ["caveman", "ponytail"] as const) {
+    const skillDir = join(workspace, ".kiro/skills", skill);
+    if (existsSync(skillDir))
+      rmSync(skillDir, { recursive: true, force: true });
   }
   removeManagedAgentsMd(workspace);
 
-  const mcpPath = join(workspace, '.kiro/settings/mcp.json');
+  const mcpPath = join(workspace, ".kiro/settings/mcp.json");
   if (existsSync(mcpPath)) {
     try {
-      const existing = JSON.parse(readFileSync(mcpPath, 'utf8')) as {
+      const existing = JSON.parse(readFileSync(mcpPath, "utf8")) as {
         mcpServers?: Record<string, unknown>;
       };
       if (existing.mcpServers?.fastpath) {
@@ -649,7 +713,7 @@ function cmdUnwire(workspace: string, purgeIndex: boolean): void {
 
   if (purgeIndex) {
     removeIndexDb(workspace);
-    console.log('Purged .fastpath/index.db');
+    console.log("Purged .fastpath/index.db");
   }
 
   unrecordWorkspace(workspace);
@@ -657,14 +721,16 @@ function cmdUnwire(workspace: string, purgeIndex: boolean): void {
 }
 
 function assertFastpathTree(dir: string, label: string): void {
-  const pkgPath = join(dir, 'package.json');
-  if (!existsSync(pkgPath) || !existsSync(join(dir, 'packages/cli'))) {
+  const pkgPath = join(dir, "package.json");
+  if (!existsSync(pkgPath) || !existsSync(join(dir, "packages/cli"))) {
     console.error(`${label} is not a FastPath tree: ${dir}`);
     process.exit(2);
   }
   try {
-    const name = (JSON.parse(readFileSync(pkgPath, 'utf8')) as { name?: string }).name;
-    if (name !== 'fastpath') {
+    const name = (
+      JSON.parse(readFileSync(pkgPath, "utf8")) as { name?: string }
+    ).name;
+    if (name !== "fastpath") {
       console.error(
         `${label} package.json name='${name}' (expected 'fastpath') — did you pass an app repo?`,
       );
@@ -680,7 +746,7 @@ function assertFastpathTree(dir: string, label: string): void {
 function syncHomeFromCheckout(src: string, home: string): void {
   const srcAbs = resolve(src);
   const homeAbs = resolve(home);
-  assertFastpathTree(srcAbs, 'Source');
+  assertFastpathTree(srcAbs, "Source");
 
   let srcCanon = srcAbs;
   let homeCanon = homeAbs;
@@ -707,40 +773,42 @@ function syncHomeFromCheckout(src: string, home: string): void {
   console.log(`Syncing ${srcAbs} → ${homeAbs}`);
 
   const rsync = spawnSync(
-    'rsync',
+    "rsync",
     [
-      '-a',
-      '--delete',
-      '--exclude',
-      'node_modules',
-      '--exclude',
-      '.fastpath',
-      '--exclude',
-      'dist-release',
-      '--exclude',
-      '.git',
+      "-a",
+      "--delete",
+      "--exclude",
+      "node_modules",
+      "--exclude",
+      ".fastpath",
+      "--exclude",
+      "dist-release",
+      "--exclude",
+      ".git",
       `${srcAbs}/`,
       `${homeAbs}/`,
     ],
-    { encoding: 'utf8', stdio: 'inherit' },
+    { encoding: "utf8", stdio: "inherit" },
   );
   if (rsync.status !== 0) {
-    console.log('rsync unavailable/failed — falling back to cp');
+    console.log("rsync unavailable/failed — falling back to cp");
     // Best-effort overwrite without wiping home first (safer than find|rm).
-    const cp = spawnSync('cp', ['-R', `${srcAbs}/.`, homeAbs], {
-      encoding: 'utf8',
-      stdio: 'inherit',
+    const cp = spawnSync("cp", ["-R", `${srcAbs}/.`, homeAbs], {
+      encoding: "utf8",
+      stdio: "inherit",
     });
     if (cp.status !== 0) process.exit(cp.status ?? 2);
   }
 
-  assertFastpathTree(homeAbs, 'FASTPATH_HOME');
+  assertFastpathTree(homeAbs, "FASTPATH_HOME");
 }
 
 function cmdRewire(all: boolean, workspace: string): void {
   const targets = all ? listWiredWorkspaces() : [workspace];
   if (!targets.length) {
-    console.error('No wired workspaces in ~/.fastpath/config.json — run `fastpath use` first');
+    console.error(
+      "No wired workspaces in ~/.fastpath/config.json — run `fastpath use` first",
+    );
     process.exit(2);
   }
   let done = 0;
@@ -750,7 +818,7 @@ function cmdRewire(all: boolean, workspace: string): void {
       continue;
     }
     // Skip ephemeral test dirs left in the registry.
-    if (ws.includes('/var/folders/') || ws.includes('/tmp/')) {
+    if (ws.includes("/var/folders/") || ws.includes("/tmp/")) {
       console.error(`SKIP temp workspace: ${ws}`);
       continue;
     }
@@ -763,7 +831,7 @@ function cmdRewire(all: boolean, workspace: string): void {
 
 function cmdUpgrade(opts: { from?: string; rewire?: boolean } = {}): void {
   const home = resolveFastpathHome();
-  if (!existsSync(join(home, 'package.json'))) {
+  if (!existsSync(join(home, "package.json"))) {
     console.error(`FASTPATH_HOME invalid: ${home}`);
     process.exit(2);
   }
@@ -771,50 +839,54 @@ function cmdUpgrade(opts: { from?: string; rewire?: boolean } = {}): void {
 
   if (opts.from) {
     syncHomeFromCheckout(opts.from, home);
-  } else if (existsSync(join(home, '.git'))) {
-    const pull = spawnSync('git', ['pull', '--ff-only'], {
+  } else if (existsSync(join(home, ".git"))) {
+    const pull = spawnSync("git", ["pull", "--ff-only"], {
       cwd: home,
-      encoding: 'utf8',
-      stdio: 'inherit',
+      encoding: "utf8",
+      stdio: "inherit",
     });
     if (pull.status !== 0) {
-      console.error('git pull failed — fix conflicts or run manually');
+      console.error("git pull failed — fix conflicts or run manually");
       process.exit(pull.status ?? 2);
     }
   } else {
     console.error(
-      'FASTPATH_HOME has no .git — cannot pull.\n' +
-        'Sync from your checkout (no install-home.sh):\n' +
+      "FASTPATH_HOME has no .git — cannot pull.\n" +
+        "Sync from your checkout (no install-home.sh):\n" +
         `  fastpath upgrade --from /path/to/kiro-fastpath-checkout --rewire\n` +
-        'Example:\n' +
+        "Example:\n" +
         `  fastpath upgrade --from /Volumes/ADATA/Projects/fastpath --rewire`,
     );
     process.exit(2);
   }
 
-  const ci = spawnSync('npm', ['ci'], { cwd: home, encoding: 'utf8', stdio: 'inherit' });
+  const ci = spawnSync("npm", ["ci"], {
+    cwd: home,
+    encoding: "utf8",
+    stdio: "inherit",
+  });
   if (ci.status !== 0) {
-    console.log('npm ci failed — trying npm install');
-    const inst = spawnSync('npm', ['install'], {
+    console.log("npm ci failed — trying npm install");
+    const inst = spawnSync("npm", ["install"], {
       cwd: home,
-      encoding: 'utf8',
-      stdio: 'inherit',
+      encoding: "utf8",
+      stdio: "inherit",
     });
     if (inst.status !== 0) process.exit(inst.status ?? 2);
   }
 
-  const build = spawnSync('npm', ['run', 'build'], {
+  const build = spawnSync("npm", ["run", "build"], {
     cwd: home,
-    encoding: 'utf8',
-    stdio: 'inherit',
+    encoding: "utf8",
+    stdio: "inherit",
   });
   if (build.status !== 0) process.exit(build.status ?? 2);
 
   // Sanity: new agent-mode files must exist after this big update.
   const mustExist = [
-    join(home, 'packages/cli/dist/routing.js'),
-    join(home, 'packages/cli/dist/prompt-inject.js'),
-    join(home, 'packages/agent-pack/agents/Scout.md'),
+    join(home, "packages/cli/dist/routing.js"),
+    join(home, "packages/cli/dist/prompt-inject.js"),
+    join(home, "packages/agent-pack/agents/Scout.md"),
   ];
   for (const p of mustExist) {
     if (!existsSync(p)) {
@@ -822,10 +894,13 @@ function cmdUpgrade(opts: { from?: string; rewire?: boolean } = {}): void {
       process.exit(2);
     }
   }
-  const scout = readFileSync(join(home, 'packages/agent-pack/agents/Scout.md'), 'utf8');
+  const scout = readFileSync(
+    join(home, "packages/agent-pack/agents/Scout.md"),
+    "utf8",
+  );
   if (!/context-gathering/.test(scout) || !/claude-haiku-4\.5/.test(scout)) {
     console.error(
-      'Upgrade incomplete — Scout.md still looks old (expected gatherer + claude-haiku-4.5)',
+      "Upgrade incomplete — Scout.md still looks old (expected gatherer + claude-haiku-4.5)",
     );
     process.exit(2);
   }
@@ -837,7 +912,8 @@ function cmdUpgrade(opts: { from?: string; rewire?: boolean } = {}): void {
 
   console.log(`\nUpgraded to v${cfg.version}`);
   const wired = listWiredWorkspaces().filter(
-    (w) => existsSync(w) && !w.includes('/var/folders/') && !w.includes('/tmp/'),
+    (w) =>
+      existsSync(w) && !w.includes("/var/folders/") && !w.includes("/tmp/"),
   );
   if (wired.length) {
     console.log(`Known workspaces (${wired.length}):`);
@@ -845,27 +921,54 @@ function cmdUpgrade(opts: { from?: string; rewire?: boolean } = {}): void {
   }
 
   if (opts.rewire) {
-    console.log('\n==> rewire --all (refresh agents/hooks/steering)');
+    console.log("\n==> rewire --all (refresh agents/hooks/steering)");
     cmdRewire(true, home);
   } else {
-    console.log('Next: fastpath rewire --all   # refresh agent/hook absolute paths');
+    console.log(
+      "Next: fastpath rewire --all   # refresh agent/hook absolute paths",
+    );
   }
+}
+
+// macOS 26 SDKs dropped libc++ headers such as <climits>, which node-gyp needs to
+// compile better-sqlite3. Fall back to the newest older CLT SDK that still ships them.
+function nativeBuildEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (process.platform !== "darwin") return env;
+  const probe = spawnSync("clang++", ["-x", "c++", "-fsyntax-only", "-"], {
+    input: "#include <climits>\n",
+    encoding: "utf8",
+  });
+  if (probe.status === 0) return env;
+  const sdkDir = "/Library/Developer/CommandLineTools/SDKs";
+  if (!existsSync(sdkDir)) return env;
+  const sdk = readdirSync(sdkDir)
+    .filter((n) => /^MacOSX.*\.sdk$/.test(n))
+    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+    .find((n) => existsSync(join(sdkDir, n, "usr/include/c++/v1/climits")));
+  if (sdk) {
+    const inc = `-isystem ${join(sdkDir, sdk, "usr/include/c++/v1")}`;
+    env.CXXFLAGS = [env.CXXFLAGS, inc].filter(Boolean).join(" ");
+  }
+  return env;
 }
 
 function cmdRepairNative(): void {
   const home = resolveFastpathHome();
-  console.log(`Rebuilding natives in ${home}`);
+  console.log(`Rebuilding natives in ${home} for Node ${process.version}`);
   const r = spawnSync(
-    'npm',
-    ['rebuild', 'better-sqlite3', 'onnxruntime-node', 'sharp'],
-    { cwd: home, encoding: 'utf8', stdio: 'inherit' },
+    "npm",
+    ["rebuild", "better-sqlite3", "onnxruntime-node", "sharp"],
+    { cwd: home, encoding: "utf8", stdio: "inherit", env: nativeBuildEnv() },
   );
+  if ((r.status ?? 2) === 0) console.log(`Native modules ready for Node ${process.version}`);
   process.exit(r.status ?? 2);
 }
 
 async function cmdEval(office: boolean, golden = false): Promise<void> {
   if (golden) {
-    const { runGoldenEval, formatGolden, goldenFailures } = await import('./eval-golden.js');
+    const { runGoldenEval, formatGolden, goldenFailures } =
+      await import("./eval-golden.js");
     const metrics = await runGoldenEval(ROOT);
     console.log(formatGolden(metrics));
     const failures = goldenFailures(metrics);
@@ -873,9 +976,11 @@ async function cmdEval(office: boolean, golden = false): Promise<void> {
     process.exit(failures.length ? 2 : 0);
   }
   if (office) {
-    const { runOfficeEval } = await import('./eval-office.js');
+    const { runOfficeEval } = await import("./eval-office.js");
     const result = await runOfficeEval(ROOT);
-    console.log(`office eval passed=${result.passed} failed=${result.failed.length}`);
+    console.log(
+      `office eval passed=${result.passed} failed=${result.failed.length}`,
+    );
     for (const f of result.failed) console.log(`  FAIL ${f}`);
     process.exit(result.failed.length ? 2 : 0);
   }
@@ -888,8 +993,8 @@ async function cmdEval(office: boolean, golden = false): Promise<void> {
 async function cmdMemory(args: string[]): Promise<void> {
   const [sub, ...restArgs] = args;
 
-  if (sub === 'settings') {
-    const jsonFlag = takeFlag(restArgs, '--json');
+  if (sub === "settings") {
+    const jsonFlag = takeFlag(restArgs, "--json");
     const workspace = workspaceFromArgs(jsonFlag.args);
     const snap = resolveMemory(workspace);
     if (jsonFlag.set) {
@@ -902,22 +1007,22 @@ async function cmdMemory(args: string[]): Promise<void> {
     return;
   }
 
-  if (sub === 'set') {
-    const globalFlag = takeFlag(restArgs, '--global');
-    const positional = globalFlag.args.filter((a) => !a.startsWith('--'));
+  if (sub === "set") {
+    const globalFlag = takeFlag(restArgs, "--global");
+    const positional = globalFlag.args.filter((a) => !a.startsWith("--"));
     const key = positional[0];
     const rawVal = positional[1];
     const wsArg = positional[2];
     const usage =
-      'usage: fastpath memory set <key> <value|inherit> [ws] [--global]\n' +
-      `keys: ${MEMORY_KEYS.join(', ')}`;
+      "usage: fastpath memory set <key> <value|inherit> [ws] [--global]\n" +
+      `keys: ${MEMORY_KEYS.join(", ")}`;
     if (!isMemoryKey(key) || rawVal === undefined) {
       console.error(usage);
       process.exit(1);
     }
-    let value: number | boolean | 'inherit';
-    if (rawVal === 'inherit') value = 'inherit';
-    else if (rawVal === 'true' || rawVal === 'false') value = rawVal === 'true';
+    let value: number | boolean | "inherit";
+    if (rawVal === "inherit") value = "inherit";
+    else if (rawVal === "true" || rawVal === "false") value = rawVal === "true";
     else {
       const n = Number(rawVal);
       if (!Number.isFinite(n)) {
@@ -929,7 +1034,9 @@ async function cmdMemory(args: string[]): Promise<void> {
     try {
       if (globalFlag.set) setMemorySetting({}, key, value);
       else {
-        const workspace = resolve(wsArg || process.env.FASTPATH_WORKSPACE || process.cwd());
+        const workspace = resolve(
+          wsArg || process.env.FASTPATH_WORKSPACE || process.cwd(),
+        );
         setMemorySetting({ workspace }, key, value);
       }
     } catch (err) {
@@ -937,57 +1044,63 @@ async function cmdMemory(args: string[]): Promise<void> {
       process.exit(1);
     }
     // Capture toggle needs rewire to rewrite hook enabled flag
-    if (key === 'capture') {
+    if (key === "capture") {
       if (globalFlag.set) {
         const wired = listWiredWorkspaces();
         if (wired.length) cmdRewire(true, process.cwd());
-        else console.log('Saved. No wired workspaces to rewire.');
+        else console.log("Saved. No wired workspaces to rewire.");
       } else {
-        const workspace = resolve(wsArg || process.env.FASTPATH_WORKSPACE || process.cwd());
+        const workspace = resolve(
+          wsArg || process.env.FASTPATH_WORKSPACE || process.cwd(),
+        );
         const abs = workspaceKey(workspace);
         if (listWiredWorkspaces().includes(abs)) cmdInstallKiro(workspace);
         else console.log(`Saved. Run \`fastpath use ${workspace}\` to apply.`);
       }
       return;
     }
-    console.log('Saved.');
+    console.log("Saved.");
     return;
   }
 
-  if (sub === 'wipe') {
-    const yes = takeFlag(restArgs, '--yes');
-    const kindFlag = takeFlag(yes.args, '--kind');
+  if (sub === "wipe") {
+    const yes = takeFlag(restArgs, "--yes");
+    const kindFlag = takeFlag(yes.args, "--kind");
     let args = kindFlag.args;
     let kindRaw = kindFlag.set ? args[0] : undefined;
     if (kindFlag.set) args = args.slice(1);
-    const olderFlag = takeFlag(args, '--older-than');
+    const olderFlag = takeFlag(args, "--older-than");
     args = olderFlag.args;
     let olderDays: number | undefined;
     if (olderFlag.set) {
       const raw = args[0];
       args = args.slice(1);
-      const m = typeof raw === 'string' ? /^(\d+)d?$/i.exec(raw) : null;
+      const m = typeof raw === "string" ? /^(\d+)d?$/i.exec(raw) : null;
       if (!m) {
-        console.error('usage: fastpath memory wipe [--kind session|all] [--older-than Nd] [ws] --yes');
+        console.error(
+          "usage: fastpath memory wipe [--kind session|all] [--older-than Nd] [ws] --yes",
+        );
         process.exit(1);
       }
       olderDays = Number(m[1]);
     }
     if (!yes.set) {
-      console.error('Refusing wipe without --yes');
+      console.error("Refusing wipe without --yes");
       process.exit(1);
     }
     const kind =
-      kindRaw === undefined || kindRaw === 'all'
-        ? 'all'
-        : kindRaw === 'session' ||
-            kindRaw === 'decision' ||
-            kindRaw === 'fact' ||
-            kindRaw === 'preference'
+      kindRaw === undefined || kindRaw === "all"
+        ? "all"
+        : kindRaw === "session" ||
+            kindRaw === "decision" ||
+            kindRaw === "fact" ||
+            kindRaw === "preference"
           ? kindRaw
           : null;
     if (kind === null) {
-      console.error('usage: fastpath memory wipe [--kind session|all] [--older-than Nd] [ws] --yes');
+      console.error(
+        "usage: fastpath memory wipe [--kind session|all] [--older-than Nd] [ws] --yes",
+      );
       process.exit(1);
     }
     const workspace = workspaceFromArgs(args);
@@ -997,16 +1110,23 @@ async function cmdMemory(args: string[]): Promise<void> {
     return;
   }
 
-  if (sub === 'pin' || sub === 'unpin') {
+  if (sub === "pin" || sub === "unpin") {
     const id = Number(restArgs.find((a) => /^\d+$/.test(a)));
     if (!Number.isInteger(id)) {
       console.error(`usage: fastpath memory ${sub} <id> [workspace]`);
       process.exit(1);
     }
-    const workspace = workspaceFromArgs(restArgs.filter((a) => !/^\d+$/.test(a)));
+    const workspace = workspaceFromArgs(
+      restArgs.filter((a) => !/^\d+$/.test(a)),
+    );
     applyMemoryLimits(workspace);
-    const ok = sub === 'pin' ? pinMemory(workspace, id) : unpinMemory(workspace, id);
-    console.log(ok ? `${sub === 'pin' ? 'Pinned' : 'Unpinned'} #${id}` : `No memory #${id}`);
+    const ok =
+      sub === "pin" ? pinMemory(workspace, id) : unpinMemory(workspace, id);
+    console.log(
+      ok
+        ? `${sub === "pin" ? "Pinned" : "Unpinned"} #${id}`
+        : `No memory #${id}`,
+    );
     return;
   }
 
@@ -1014,44 +1134,50 @@ async function cmdMemory(args: string[]): Promise<void> {
   applyMemoryLimits(workspace);
 
   switch (sub) {
-    case 'list': {
+    case "list": {
       const memories = listMemories(workspace);
       if (!memories.length) {
-        console.log('No memories yet.');
+        console.log("No memories yet.");
         return;
       }
       for (const m of memories) {
-        const pin = m.tags.includes('pin') ? ' [pin]' : '';
-        const paths = m.paths.length ? ` [${m.paths.join(', ')}]` : '';
-        console.log(`#${m.id} (${m.kind}, used ${m.useCount}x)${pin} ${m.text}${paths}`);
+        const pin = m.tags.includes("pin") ? " [pin]" : "";
+        const paths = m.paths.length ? ` [${m.paths.join(", ")}]` : "";
+        console.log(
+          `#${m.id} (${m.kind}, used ${m.useCount}x)${pin} ${m.text}${paths}`,
+        );
       }
       return;
     }
-    case 'stats': {
+    case "stats": {
       const s = memoryStats(workspace);
       console.log(JSON.stringify(s, null, 2));
       return;
     }
-    case 'forget': {
+    case "forget": {
       const id = Number(restArgs.find((a) => /^\d+$/.test(a)));
       if (!Number.isInteger(id)) {
-        console.error('usage: fastpath memory forget <id> [workspace]');
+        console.error("usage: fastpath memory forget <id> [workspace]");
         process.exit(1);
       }
-      console.log(forgetMemory(workspace, id) ? `Forgot memory #${id}` : `No memory #${id}`);
+      console.log(
+        forgetMemory(workspace, id)
+          ? `Forgot memory #${id}`
+          : `No memory #${id}`,
+      );
       return;
     }
-    case 'distill': {
-      const steeringDir = join(workspace, '.kiro/steering');
+    case "distill": {
+      const steeringDir = join(workspace, ".kiro/steering");
       mkdirSync(steeringDir, { recursive: true });
-      const out = join(steeringDir, 'fastpath-memory.md');
+      const out = join(steeringDir, "fastpath-memory.md");
       writeFileSync(out, distillMemories(workspace));
       console.log(`Distilled durable memories → ${out} (inclusion: manual)`);
       return;
     }
     default:
       console.error(
-        'usage: fastpath memory list|stats|forget <id>|pin <id>|unpin <id>|distill|settings|set <key> <value>|wipe [workspace]',
+        "usage: fastpath memory list|stats|forget <id>|pin <id>|unpin <id>|distill|settings|set <key> <value>|wipe [workspace]",
       );
       process.exit(1);
   }
@@ -1063,16 +1189,18 @@ function applyModesChange(opts: {
   noApply?: boolean;
 }): void {
   if (opts.noApply) {
-    console.log('Saved (no apply).');
+    console.log("Saved (no apply).");
     return;
   }
   if (opts.global) {
     const wired = listWiredWorkspaces();
     if (wired.length) cmdRewire(true, process.cwd());
-    else console.log('Saved global default. No wired workspaces to rewire.');
+    else console.log("Saved global default. No wired workspaces to rewire.");
     return;
   }
-  const workspace = resolve(opts.workspace || process.env.FASTPATH_WORKSPACE || process.cwd());
+  const workspace = resolve(
+    opts.workspace || process.env.FASTPATH_WORKSPACE || process.cwd(),
+  );
   const abs = workspaceKey(workspace);
   if (listWiredWorkspaces().includes(abs)) cmdInstallKiro(workspace);
   else console.log(`Saved. Run \`fastpath use ${workspace}\` to apply.`);
@@ -1088,36 +1216,41 @@ function modesSnapshot(workspace: string) {
     global: r.global,
     wired: listWiredWorkspaces().includes(abs),
     presets: Object.fromEntries(
-      Object.entries(MODE_PRESETS).map(([k, v]) => [k, { caveman: v.caveman, ponytail: v.ponytail, label: v.label }]),
+      Object.entries(MODE_PRESETS).map(([k, v]) => [
+        k,
+        { caveman: v.caveman, ponytail: v.ponytail, label: v.label },
+      ]),
     ),
   };
 }
 
 function cmdModes(args: string[]): void {
-  const jsonFlag = takeFlag(args, '--json');
+  const jsonFlag = takeFlag(args, "--json");
   const [sub, ...rest] = jsonFlag.args;
 
-  if (sub === 'set') {
-    const globalFlag = takeFlag(rest, '--global');
-    const noApply = takeFlag(globalFlag.args, '--no-apply');
-    const positional = noApply.args.filter((a) => !a.startsWith('--'));
+  if (sub === "set") {
+    const globalFlag = takeFlag(rest, "--global");
+    const noApply = takeFlag(globalFlag.args, "--no-apply");
+    const positional = noApply.args.filter((a) => !a.startsWith("--"));
     const key = positional[0];
     const level = positional[1];
     const wsArg = positional[2];
     const usageSet =
-      'usage: fastpath modes set <caveman|ponytail> <off|lite|full|ultra|inherit> [ws] [--global] [--no-apply]';
+      "usage: fastpath modes set <caveman|ponytail> <off|lite|full|ultra|inherit> [ws] [--global] [--no-apply]";
 
-    if (!isModeKey(key) || (level !== 'inherit' && !isModeLevel(level))) {
+    if (!isModeKey(key) || (level !== "inherit" && !isModeLevel(level))) {
       console.error(usageSet);
       process.exit(1);
     }
 
     try {
       if (globalFlag.set) {
-        setModeLevel({}, key, level as ModeLevel | 'inherit');
+        setModeLevel({}, key, level as ModeLevel | "inherit");
       } else {
-        const workspace = resolve(wsArg || process.env.FASTPATH_WORKSPACE || process.cwd());
-        setModeLevel({ workspace }, key, level as ModeLevel | 'inherit');
+        const workspace = resolve(
+          wsArg || process.env.FASTPATH_WORKSPACE || process.cwd(),
+        );
+        setModeLevel({ workspace }, key, level as ModeLevel | "inherit");
       }
     } catch (err) {
       console.error(err instanceof Error ? err.message : err);
@@ -1132,15 +1265,17 @@ function cmdModes(args: string[]): void {
     return;
   }
 
-  if (sub === 'reset') {
-    const globalFlag = takeFlag(rest, '--global');
-    const noApply = takeFlag(globalFlag.args, '--no-apply');
-    const positional = noApply.args.filter((a) => !a.startsWith('--'));
+  if (sub === "reset") {
+    const globalFlag = takeFlag(rest, "--global");
+    const noApply = takeFlag(globalFlag.args, "--no-apply");
+    const positional = noApply.args.filter((a) => !a.startsWith("--"));
     const wsArg = positional[0];
     try {
       if (globalFlag.set) resetModes({ global: true });
       if (!globalFlag.set || wsArg) {
-        const workspace = resolve(wsArg || process.env.FASTPATH_WORKSPACE || process.cwd());
+        const workspace = resolve(
+          wsArg || process.env.FASTPATH_WORKSPACE || process.cwd(),
+        );
         resetModes({ workspace });
       }
     } catch (err) {
@@ -1155,27 +1290,29 @@ function cmdModes(args: string[]): void {
     return;
   }
 
-  if (sub === 'preset') {
-    const globalFlag = takeFlag(rest, '--global');
-    const noApply = takeFlag(globalFlag.args, '--no-apply');
-    const positional = noApply.args.filter((a) => !a.startsWith('--'));
+  if (sub === "preset") {
+    const globalFlag = takeFlag(rest, "--global");
+    const noApply = takeFlag(globalFlag.args, "--no-apply");
+    const positional = noApply.args.filter((a) => !a.startsWith("--"));
     const name = positional[0];
     const wsArg = positional[1];
     const preset = name ? MODE_PRESETS[name] : undefined;
     if (!preset) {
       console.error(
-        `usage: fastpath modes preset <${Object.keys(MODE_PRESETS).join('|')}> [ws] [--global] [--no-apply]`,
+        `usage: fastpath modes preset <${Object.keys(MODE_PRESETS).join("|")}> [ws] [--global] [--no-apply]`,
       );
       process.exit(1);
     }
     try {
       if (globalFlag.set) {
-        setModeLevel({}, 'caveman', preset.caveman);
-        setModeLevel({}, 'ponytail', preset.ponytail);
+        setModeLevel({}, "caveman", preset.caveman);
+        setModeLevel({}, "ponytail", preset.ponytail);
       } else {
-        const workspace = resolve(wsArg || process.env.FASTPATH_WORKSPACE || process.cwd());
-        setModeLevel({ workspace }, 'caveman', preset.caveman);
-        setModeLevel({ workspace }, 'ponytail', preset.ponytail);
+        const workspace = resolve(
+          wsArg || process.env.FASTPATH_WORKSPACE || process.cwd(),
+        );
+        setModeLevel({ workspace }, "caveman", preset.caveman);
+        setModeLevel({ workspace }, "ponytail", preset.ponytail);
       }
     } catch (err) {
       console.error(err instanceof Error ? err.message : err);
@@ -1204,45 +1341,46 @@ function cmdModes(args: string[]): void {
 
 async function main(): Promise<void> {
   const [, , cmd, ...rest] = process.argv;
-  if (!cmd || cmd === '-h' || cmd === '--help') usage();
+  if (!cmd || cmd === "-h" || cmd === "--help") usage();
 
   switch (cmd) {
-    case 'init':
+    case "init":
       cmdInit(workspaceFromArgs(rest));
       break;
-    case 'index': {
-      const git = takeFlag(rest, '--git');
-      const rebuild = takeFlag(git.args, '--rebuild');
+    case "index": {
+      const git = takeFlag(rest, "--git");
+      const rebuild = takeFlag(git.args, "--rebuild");
       await cmdIndex(workspaceFromArgs(rebuild.args), git.set, rebuild.set);
       break;
     }
-    case 'watch':
+    case "watch":
       cmdWatch(workspaceFromArgs(rest));
       break;
-    case 'warm':
+    case "warm":
       await cmdWarm();
       break;
-    case 'status':
+    case "status":
       cmdStatus(workspaceFromArgs(rest));
       break;
-    case 'doctor': {
-      const json = takeFlag(rest, '--json');
+    case "doctor": {
+      const json = takeFlag(rest, "--json");
       const result = await runDoctor(workspaceFromArgs(json.args));
       printDoctor(result, json.set);
       process.exit(result.ready ? 0 : 2);
       break;
     }
-    case 'eval': {
-      const office = takeFlag(rest, '--office');
-      const golden = takeFlag(office.args, '--golden');
+    case "eval": {
+      const office = takeFlag(rest, "--office");
+      const golden = takeFlag(office.args, "--golden");
       await cmdEval(office.set, golden.set);
       break;
     }
-    case 'bench': {
-      const { loadBenchTasks, runBench, formatBench } = await import('./bench.js');
+    case "bench": {
+      const { loadBenchTasks, runBench, formatBench } =
+        await import("./bench.js");
       let args = rest;
       let tasksPath: string | undefined;
-      const idx = args.indexOf('--tasks');
+      const idx = args.indexOf("--tasks");
       if (idx >= 0) {
         tasksPath = args[idx + 1];
         args = args.filter((_, i) => i !== idx && i !== idx + 1);
@@ -1251,70 +1389,72 @@ async function main(): Promise<void> {
       const tasks = tasksPath
         ? loadBenchTasks(resolve(tasksPath))
         : [
-            { prompt: 'where do we validate the auth token' },
-            { prompt: 'user login flow' },
-            { prompt: 'how is tax calculated' },
+            { prompt: "where do we validate the auth token" },
+            { prompt: "user login flow" },
+            { prompt: "how is tax calculated" },
           ];
       console.log(formatBench(await runBench(workspace, tasks)));
       break;
     }
-    case 'install-kiro':
-    case 'repair-kiro': {
-      const keep = takeFlag(rest, '--steering=keep');
+    case "install-kiro":
+    case "repair-kiro": {
+      const keep = takeFlag(rest, "--steering=keep");
       // also accept --steering keep as two tokens
       let args = keep.args;
       let keepSteering = keep.set;
       if (!keepSteering) {
-        const idx = args.indexOf('--steering');
-        if (idx >= 0 && args[idx + 1] === 'keep') {
+        const idx = args.indexOf("--steering");
+        if (idx >= 0 && args[idx + 1] === "keep") {
           keepSteering = true;
           args = args.filter((_, i) => i !== idx && i !== idx + 1);
         }
       }
-      const only = takeFlag(args, '--fastpath-only');
+      const only = takeFlag(args, "--fastpath-only");
       cmdInstallKiro(workspaceFromArgs(only.args), {
         keepSteering,
         fastpathOnly: only.set,
       });
       break;
     }
-    case 'use': {
-      const keep = takeFlag(rest, '--steering=keep');
+    case "use": {
+      const keep = takeFlag(rest, "--steering=keep");
       let args = keep.args;
       let keepSteering = keep.set;
       if (!keepSteering) {
-        const idx = args.indexOf('--steering');
-        if (idx >= 0 && args[idx + 1] === 'keep') {
+        const idx = args.indexOf("--steering");
+        if (idx >= 0 && args[idx + 1] === "keep") {
           keepSteering = true;
           args = args.filter((_, i) => i !== idx && i !== idx + 1);
         }
       }
-      const only = takeFlag(args, '--fastpath-only');
+      const only = takeFlag(args, "--fastpath-only");
       cmdInstallKiro(workspaceFromArgs(only.args), {
         keepSteering,
         fastpathOnly: only.set,
       });
       break;
     }
-    case 'rewire': {
-      const all = takeFlag(rest, '--all');
+    case "rewire": {
+      const all = takeFlag(rest, "--all");
       cmdRewire(all.set, workspaceFromArgs(all.args));
       break;
     }
-    case 'unwire': {
-      const purge = takeFlag(rest, '--purge-index');
+    case "unwire": {
+      const purge = takeFlag(rest, "--purge-index");
       cmdUnwire(workspaceFromArgs(purge.args), purge.set);
       break;
     }
-    case 'upgrade': {
-      const rewireFlag = takeFlag(rest, '--rewire');
+    case "upgrade": {
+      const rewireFlag = takeFlag(rest, "--rewire");
       let args = rewireFlag.args;
       let from: string | undefined;
-      const fromIdx = args.indexOf('--from');
+      const fromIdx = args.indexOf("--from");
       if (fromIdx >= 0) {
         from = args[fromIdx + 1];
-        if (!from || from.startsWith('--')) {
-          console.error('usage: fastpath upgrade [--from <checkout>] [--rewire]');
+        if (!from || from.startsWith("--")) {
+          console.error(
+            "usage: fastpath upgrade [--from <checkout>] [--rewire]",
+          );
           process.exit(2);
         }
         args = args.filter((_, i) => i !== fromIdx && i !== fromIdx + 1);
@@ -1322,18 +1462,18 @@ async function main(): Promise<void> {
       cmdUpgrade({ from, rewire: rewireFlag.set });
       break;
     }
-    case 'repair-native':
+    case "repair-native":
       cmdRepairNative();
       break;
-    case 'home':
-    case 'version': {
+    case "home":
+    case "version": {
       const home = resolveFastpathHome();
       console.log(
         JSON.stringify(
           {
             version: readPackageVersion(home),
             home,
-            cli: join(home, 'packages/cli/dist/index.js'),
+            cli: join(home, "packages/cli/dist/index.js"),
             wired: listWiredWorkspaces(),
           },
           null,
@@ -1342,9 +1482,9 @@ async function main(): Promise<void> {
       );
       break;
     }
-    case 'metrics': {
-      const summary = takeFlag(rest, '--summary');
-      const tokens = takeFlag(summary.args, '--tokens');
+    case "metrics": {
+      const summary = takeFlag(rest, "--summary");
+      const tokens = takeFlag(summary.args, "--tokens");
       const ws = workspaceFromArgs(tokens.args);
       const events = readMetrics();
       if (tokens.set) console.log(JSON.stringify(tokenLedger(events), null, 2));
@@ -1352,21 +1492,23 @@ async function main(): Promise<void> {
       else console.log(JSON.stringify(events, null, 2));
       break;
     }
-    case 'memory':
+    case "memory":
       await cmdMemory(rest);
       break;
-    case 'modes':
+    case "modes":
       cmdModes(rest);
       break;
-    case 'viz': {
-      const noOpen = takeFlag(rest, '--no-open');
+    case "viz": {
+      const noOpen = takeFlag(rest, "--no-open");
       let args = noOpen.args;
       let outPath: string | undefined;
-      const outIdx = args.indexOf('--out');
+      const outIdx = args.indexOf("--out");
       if (outIdx >= 0) {
         outPath = args[outIdx + 1];
         if (!outPath) {
-          console.error('usage: fastpath viz [workspace] [--no-open] [--out file.html]');
+          console.error(
+            "usage: fastpath viz [workspace] [--no-open] [--out file.html]",
+          );
           process.exit(1);
         }
         args = args.filter((_, i) => i !== outIdx && i !== outIdx + 1);
@@ -1388,21 +1530,23 @@ async function main(): Promise<void> {
       }
       break;
     }
-    case 'ui': {
-      const noOpen = takeFlag(rest, '--no-open');
+    case "ui": {
+      const noOpen = takeFlag(rest, "--no-open");
       let args = noOpen.args;
       let port: number | undefined;
-      const portIdx = args.indexOf('--port');
+      const portIdx = args.indexOf("--port");
       if (portIdx >= 0) {
         const raw = args[portIdx + 1];
         port = Number(raw);
         if (!Number.isInteger(port) || port < 0 || port > 65535) {
-          console.error('usage: fastpath ui [workspace] [--port N] [--no-open]');
+          console.error(
+            "usage: fastpath ui [workspace] [--port N] [--no-open]",
+          );
           process.exit(1);
         }
         args = args.filter((_, i) => i !== portIdx && i !== portIdx + 1);
       }
-      const { startUiCommand } = await import('./ui-server.js');
+      const { startUiCommand } = await import("./ui-server.js");
       await startUiCommand({
         workspace: workspaceFromArgs(args),
         port,

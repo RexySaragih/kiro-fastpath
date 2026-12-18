@@ -59,10 +59,13 @@ FASTPATH_HOME="${FASTPATH_HOME:-$HOME/kiro-fastpath}"
 FASTPATH_HOME="$(cd "$(dirname "$FASTPATH_HOME")" && pwd)/$(basename "$FASTPATH_HOME")"
 mkdir -p "$(dirname "$FASTPATH_HOME")"
 
-command -v node >/dev/null || die "node >= 20 required"
+command -v node >/dev/null || die "node >= 22 required"
 command -v npm >/dev/null || die "npm required"
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
-[[ "$NODE_MAJOR" -ge 20 ]] || die "Node >= 20 required (found $(node -v))"
+[[ "$NODE_MAJOR" -ge 22 ]] || die "Node >= 22 required (found $(node -v))"
+# shellcheck source=native-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/native-env.sh"
+native_build_env
 
 assert_fastpath_tree() {
   local dir="$1"
@@ -79,7 +82,7 @@ assert_fastpath_tree() {
 }
 
 TMP=""
-cleanup() { [[ -n "$TMP" && -d "$TMP" ]] && rm -rf "$TMP"; }
+cleanup() { if [[ -n "$TMP" && -d "$TMP" ]]; then rm -rf "$TMP"; fi; }
 trap cleanup EXIT
 
 if [[ -f "$SRC" && "$SRC" == *.zip ]]; then

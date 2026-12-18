@@ -72,10 +72,13 @@ CLI="$FASTPATH_HOME/packages/cli/dist/index.js"
 info "FastPath home: $FASTPATH_HOME"
 info "Target workspace: $WORKSPACE"
 
-command -v node >/dev/null || die "node not found — install Node.js >= 20"
+command -v node >/dev/null || die "node not found — install Node.js >= 22"
 command -v npm >/dev/null || die "npm not found"
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
-[[ "$NODE_MAJOR" -ge 20 ]] || die "Node >= 20 required (found $(node -v))"
+[[ "$NODE_MAJOR" -ge 22 ]] || die "Node >= 22 required (found $(node -v))"
+# shellcheck source=native-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/native-env.sh"
+native_build_env
 
 cd "$FASTPATH_HOME"
 export FASTPATH_HOME

@@ -8,9 +8,9 @@ OS
 
 Node
 ----
-  Required: >= 20
-  CI matrix: 20, 22
-  After Node upgrade: fastpath repair-native
+  Required: >= 22 (any newer major works; native addons rebuild per Node ABI)
+  CI matrix: 22, 24
+  After Node upgrade or switch (nvm): fastpath repair-native
 
 Kiro
 ----
